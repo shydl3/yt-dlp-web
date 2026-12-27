@@ -119,6 +119,8 @@
   .switch input:checked + .track::after { left: 19px; background: #fff; }
 
   .hint { font-size: 12px; color: var(--muted); }
+  .pl-hint { display: none; margin: -8px 0 14px 4px; line-height: 1.6; }
+  .pl-hint b { color: var(--accent); font-weight: 600; }
   .dim { opacity: .45; pointer-events: none; }
 
   /* 字幕语言标签 */
@@ -259,6 +261,9 @@
     </button>
   </div>
 
+  <!-- 播放列表提示 -->
+  <div class="hint pl-hint" id="plHint">📋 检测到播放列表链接：将下载其中的<b>全部视频</b>，耗时和占用空间较大；只想下载单个视频请粘贴单视频链接</div>
+
   <!-- 参数面板 -->
   <div class="params">
     <div class="prow">
@@ -336,7 +341,7 @@
     暂无任务 · 粘贴链接开始下载<br>无痕模式：记录仅保存在内存，不写入磁盘
   </div>
 
-  <div class="footnote">所有参数即时生效于下一次下载 · 偏好自动记忆在本机浏览器中</div>
+  <div class="footnote">所有参数即时生效于下一次下载 · 偏好自动记忆在本机浏览器中 · 任务记录最多保留最近 100 条</div>
 </div>
 
 <div id="toast"></div>
@@ -524,6 +529,11 @@ async function startDownload() {
 $("startBtn").onclick = startDownload;
 $("url").addEventListener("keydown", e => { if (e.key === "Enter") startDownload(); });
 
+// 播放列表链接实时提示(YouTube 的 list= 参数或 /playlist 路径)
+$("url").addEventListener("input", () => {
+  $("plHint").style.display = /[?&]list=[\w-]|\/playlist[?/]/i.test($("url").value) ? "" : "none";
+});
+
 /* ---------------- 任务卡片 ---------------- */
 const SVG = {
   stop: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>',
@@ -679,9 +689,9 @@ async function pollJobs() {
     }
     updateCard(entry, job);
   }
-  for (const [id] of [...cards]) {
-    if (!seen.has(id)) removeCard(id);
-  }
+  const gone = [...cards.keys()].filter(id => !seen.has(id));
+  for (const id of gone) removeCard(id);
+  if (gone.length) toast(`🧹 已自动清理 ${gone.length} 条早期任务记录`);
   refreshTaskHead();
 }
 

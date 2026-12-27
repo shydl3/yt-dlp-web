@@ -67,6 +67,10 @@ BATCH_LIMIT = 500
 MAX_CONCURRENT = 3               # 同时运行的下载任务上限, 超出排队等待(批量导入时防止进程爆炸)
 _job_slots = threading.Semaphore(MAX_CONCURRENT)
 
+# 内存容量控制(无痕模式下所有记录都在内存, 需要上限防止无限增长)
+MAX_LOG_LINES = 3000             # 每个任务最多保留的日志行数, 超出裁剪最旧行(前端游标自动适配)
+MAX_JOBS = 100                   # 内存中最多保留的任务数, 超出淘汰最早的已完成任务(页面轮询会自动移除卡片)
+
 
 def new_job(p):
     job_id = uuid.uuid4().hex[:12]
@@ -91,11 +95,23 @@ def new_job(p):
         "status_text": "排队中…", "error": None,
         "created_at": now, "updated_at": now, "returncode": None,
         "lines": [],             # 仅内存日志
+        "log_dropped": 0,        # 已被裁剪的日志行数(用于适配前端增量游标)
         "proc": None,
     }
     with jobs_lock:
         jobs[job_id] = job
+        _evict_finished_locked()   # 已持锁; 控制任务总数上限
     return job
+
+
+def _evict_finished_locked():
+    """淘汰最早的已完成任务, 使任务总数不超过 MAX_JOBS; 不动运行中的任务。需在 jobs_lock 内调用"""
+    while len(jobs) > MAX_JOBS:
+        victim = next((jid for jid, j in jobs.items() if j["status"] != "running"), None)
+        if not victim:
+            break                  # 全部在运行, 无法淘汰
+        jobs.pop(victim, None)
+        THUMBS.pop(victim, None)
 
 
 def update_job(job_id, **kw):
@@ -113,6 +129,11 @@ def append_line(job_id, text):
         if not job:
             return
         job["lines"].append(text)
+        # 日志行数上限: 超出时裁剪最旧行, log_dropped 同步累计(前端增量游标据此适配)
+        if len(job["lines"]) > MAX_LOG_LINES:
+            drop = len(job["lines"]) - MAX_LOG_LINES
+            del job["lines"][:drop]
+            job["log_dropped"] += drop
         # 捕获 yt-dlp 的报错行, 展示在对应任务卡片上
         if text.startswith("ERROR"):
             job["error"] = text
@@ -492,7 +513,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not job:
                     self._send_json({"error": "任务不存在"}, 404)
                     return
-                lines = job["lines"][cursor:]
+                # 游标为绝对行号; 若头部已被裁剪(超出 MAX_LOG_LINES), 从最早可用行开始
+                dropped = job.get("log_dropped", 0)
+                if cursor < dropped:
+                    cursor = dropped
+                lines = job["lines"][cursor - dropped:]
                 self._send_json({
                     "status": job["status"], "lines": lines,
                     "cursor": cursor + len(lines),
