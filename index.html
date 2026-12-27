@@ -743,25 +743,30 @@ $("themeBtn").onclick = () => {
 };
 applyTheme(localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark");
 
-/* ---------------- 退出服务(等同 stop.sh, 带确认) ---------------- */
+/* ---------------- 退出服务(停止后台进程并自动关闭本页面, 带确认) ---------------- */
 $("quitBtn").onclick = async () => {
   const running = [...cards.values()].filter(e => e.status === "running").length;
   const msg = running
     ? `确定要退出服务吗？\n\n当前有 ${running} 个正在下载的任务将被中止，所有记录将丢失。`
-    : "确定要退出服务吗？退出后需要重新运行 start.sh 才能使用。";
+    : "确定要退出服务吗？退出后需要重新启动服务才能使用。";
   if (!confirm(msg)) return;
   const btn = $("quitBtn");
   btn.disabled = true; btn.style.opacity = ".5";
   try {
     await api("/api/shutdown", {});
     if (pollTimer) clearInterval(pollTimer);
-    toast("✅ 服务已停止，可以关闭此页面");
+    toast("✅ 服务已停止，页面即将关闭…");
   } catch (e) {
     // 服务可能已在关闭过程中断开连接, 视为成功
-    toast("✅ 服务已停止");
+    toast("✅ 服务已停止，页面即将关闭…");
   } finally {
     btn.disabled = false; btn.style.opacity = "";
   }
+  // 自动关闭标签页: 本页面由系统打开且只有一条浏览记录(无站内跳转),
+  // Chrome/Edge、Safari、Firefox 均允许脚本自行关闭。若浏览器拦截,
+  // JS 不会继续执行——下面的兜底定时器仍能触发, 则提示手动关闭。
+  setTimeout(() => window.close(), 600);
+  setTimeout(() => toast("请手动关闭此标签页"), 2500);
 };
 
 /* ---------------- 启动 ---------------- */
