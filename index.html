@@ -17,6 +17,25 @@
     --accent-dim: rgba(91, 140, 255, .16);
     --ok: #3fb96f;
     --err: #e5534b;
+    --thumb-bg: #0a0d13;
+    --log-fg: #9aa7bd;
+    --footnote: #566078;
+  }
+  body.light {
+    --bg: #f5f6f8;
+    --panel: #ffffff;
+    --card: #ffffff;
+    --field: #eef1f5;
+    --border: #d9dee7;
+    --text: #1c2330;
+    --muted: #6b7484;
+    --accent: #3b6fe0;
+    --accent-dim: rgba(59, 111, 224, .12);
+    --ok: #2da35c;
+    --err: #d64545;
+    --thumb-bg: #e6eaf0;
+    --log-fg: #4a5568;
+    --footnote: #9aa3b2;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -73,7 +92,7 @@
   }
   .prow {
     display: flex; align-items: center; gap: 16px; padding: 15px 0;
-    border-bottom: 1px solid rgba(40, 50, 74, .55);
+    border-bottom: 1px solid var(--border);
   }
   .prow:last-child { border-bottom: none; }
   .plabel { width: 92px; flex-shrink: 0; font-size: 13px; color: var(--muted); }
@@ -137,7 +156,7 @@
   }
   .thumb {
     width: 150px; min-width: 150px; height: 84px; border-radius: 9px; overflow: hidden;
-    background: #0a0d13; display: flex; align-items: center; justify-content: center; color: #3d4657; position: relative;
+    background: var(--thumb-bg); display: flex; align-items: center; justify-content: center; color: #3d4657; position: relative;
   }
   .thumb img { width: 100%; height: 100%; object-fit: cover; }
   .card.done .thumb::after, .card.error .thumb::after {
@@ -165,8 +184,8 @@
 
   pre.log {
     display: none; margin-top: 4px; padding: 10px; max-height: 200px; overflow-y: auto;
-    background: #0a0d13; border: 1px solid var(--border); border-radius: 8px;
-    font-size: 11px; line-height: 1.55; color: #9aa7bd; white-space: pre-wrap; word-break: break-all;
+    background: var(--thumb-bg); border: 1px solid var(--border); border-radius: 8px;
+    font-size: 11px; line-height: 1.55; color: var(--log-fg); white-space: pre-wrap; word-break: break-all;
   }
   .card.expanded pre.log { display: block; }
 
@@ -185,7 +204,16 @@
   .icon-btn[disabled] { opacity: .25; cursor: default; }
   .icon-btn[disabled]:hover { background: transparent; color: var(--muted); }
 
-  .footnote { text-align: center; font-size: 11px; color: #566078; margin-top: 34px; }
+  .footnote { text-align: center; font-size: 11px; color: var(--footnote); margin-top: 34px; }
+
+  /* ---------- 主题切换按钮 ---------- */
+  .theme-btn {
+    width: 38px; height: 38px; border-radius: 10px; cursor: pointer; flex-shrink: 0;
+    background: var(--panel); color: var(--muted); border: 1px solid var(--border);
+    display: inline-flex; align-items: center; justify-content: center; transition: .2s;
+  }
+  .theme-btn:hover { color: var(--accent); border-color: var(--accent); }
+  .theme-btn.danger:hover { color: var(--err); border-color: var(--err); }
 
   #toast {
     position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%) translateY(80px);
@@ -208,6 +236,13 @@
       <div class="sub">yt-dlp + ffmpeg · 本地驱动 · 无痕模式</div>
     </div>
     <div class="ver-chip" id="verChip">检测版本…</div>
+    <button class="theme-btn" id="quitBtn" title="退出服务">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+    </button>
+    <button class="theme-btn" id="themeBtn" title="切换 白色/黑色 主题">
+      <svg id="iconMoon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      <svg id="iconSun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+    </button>
   </header>
 
   <!-- 链接输入 -->
@@ -627,6 +662,8 @@ $("clearBtn").onclick = async () => {
   }
 };
 
+let pollTimer = null;
+
 async function pollJobs() {
   let data;
   try { data = await api("/api/jobs"); } catch (e) { return; }
@@ -681,6 +718,42 @@ async function loadInfo() {
   } catch (e) { $("verChip").textContent = ""; }
 }
 
+/* ---------------- 主题切换(白色/黑色) ---------------- */
+const THEME_KEY = "ytb-theme";
+function applyTheme(theme) {
+  const light = theme === "light";
+  document.body.classList.toggle("light", light);
+  $("iconMoon").style.display = light ? "" : "none";   // 浅色显示月亮(点击回到深色)
+  $("iconSun").style.display = light ? "none" : "";    // 深色显示太阳(点击切换到浅色)
+}
+$("themeBtn").onclick = () => {
+  const next = document.body.classList.contains("light") ? "dark" : "light";
+  localStorage.setItem(THEME_KEY, next);
+  applyTheme(next);
+};
+applyTheme(localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark");
+
+/* ---------------- 退出服务(等同 stop.sh, 带确认) ---------------- */
+$("quitBtn").onclick = async () => {
+  const running = [...cards.values()].filter(e => e.status === "running").length;
+  const msg = running
+    ? `确定要退出服务吗？\n\n当前有 ${running} 个正在下载的任务将被中止，所有记录将丢失。`
+    : "确定要退出服务吗？退出后需要重新运行 start.sh 才能使用。";
+  if (!confirm(msg)) return;
+  const btn = $("quitBtn");
+  btn.disabled = true; btn.style.opacity = ".5";
+  try {
+    await api("/api/shutdown", {});
+    if (pollTimer) clearInterval(pollTimer);
+    toast("✅ 服务已停止，可以关闭此页面");
+  } catch (e) {
+    // 服务可能已在关闭过程中断开连接, 视为成功
+    toast("✅ 服务已停止");
+  } finally {
+    btn.disabled = false; btn.style.opacity = "";
+  }
+};
+
 /* ---------------- 启动 ---------------- */
 (async function init() {
   const saved = loadParams();
@@ -698,7 +771,7 @@ async function loadInfo() {
   syncForm();
   loadInfo();
   pollJobs();
-  setInterval(pollJobs, 1000);
+  pollTimer = setInterval(pollJobs, 1000);
 })();
 </script>
 </body>

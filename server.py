@@ -633,6 +633,24 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send_json({"ok": True})
 
+        elif parsed.path == "/api/shutdown":
+            with jobs_lock:
+                procs = [j.get("proc") for j in jobs.values() if j.get("proc")]
+            # 1) 先停掉所有正在运行的下载子进程(等同 stop.sh 杀服务前的清理)
+            for proc in procs:
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except (ProcessLookupError, PermissionError):
+                    pass
+            # 2) 删除 pid 文件(与 stop.sh 一致)
+            try:
+                os.remove(os.path.join(BASE_DIR, ".server.pid"))
+            except OSError:
+                pass
+            self._send_json({"ok": True})
+            # 3) 响应发出后结束服务进程本身(等同 pkill server.py)
+            threading.Timer(0.4, lambda: os.kill(os.getpid(), signal.SIGTERM)).start()
+
         else:
             self.send_error(404)
 
