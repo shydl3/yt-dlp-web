@@ -1,0 +1,10 @@
+# setup.sh 生成的本地依赖(不入库)
+.venv/
+bin/
+
+# 运行时产物
+server.log
+.server.pid
+__pycache__/
+*.pyc
+.DS_Store
