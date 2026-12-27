@@ -64,6 +64,8 @@ JOB_FIELDS = (
 )
 
 BATCH_LIMIT = 500
+MAX_CONCURRENT = 3               # 同时运行的下载任务上限, 超出排队等待(批量导入时防止进程爆炸)
+_job_slots = threading.Semaphore(MAX_CONCURRENT)
 
 
 def new_job(p):
@@ -331,6 +333,16 @@ def do_embed_cover(job_id):
 
 
 def run_job(job_id):
+    """入口: 受并发上限约束, 空闲槽位不足时排队等待"""
+    with _job_slots:
+        with jobs_lock:
+            job = jobs.get(job_id)
+            if not job or job.get("status") != "running":
+                return                 # 排队期间被删除/停止
+        _run_job(job_id)
+
+
+def _run_job(job_id):
     with jobs_lock:
         job = jobs.get(job_id)
         if not job:
@@ -344,7 +356,7 @@ def run_job(job_id):
         job = jobs.get(job_id)
         if not job or job.get("status") != "running":
             return                     # 已被删除/停止
-    cmd = build_download_cmd(jobs[job_id])
+        cmd = build_download_cmd(job)   # 锁内构建, 避免竞态访问
     update_job(job_id, status_text="启动 yt-dlp…")
 
     try:
@@ -403,11 +415,12 @@ def run_job(job_id):
         extra = {}
         if not ok and job and not job.get("error"):
             extra["error"] = f"yt-dlp 异常退出(退出码 {code}),展开日志查看详情"
+        pct = 100.0 if ok else (job or {}).get("percent", 0)
     update_job(
         job_id,
         status="done" if ok else "error",
         returncode=code,
-        percent=100.0 if ok else jobs[job_id].get("percent", 0),
+        percent=pct,
         speed="", eta="",
         status_text=("下载完成 ✅" if ok else f"失败(退出码 {code}) ❌") + cover_note,
         **extra,
@@ -419,6 +432,13 @@ def run_job(job_id):
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
+
+    def _origin_ok(self):
+        """仅允许来自本页面(同源)的请求, 防止其他网站借浏览器打到本地服务"""
+        origin = self.headers.get("Origin")
+        if not origin:
+            return True                      # 非浏览器请求(curl 等)放行
+        return origin in (f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}")
 
     def _send_json(self, obj, status=200):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -437,6 +457,9 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- GET ----------
     def do_GET(self):
+        if not self._origin_ok():
+            self.send_error(403)
+            return
         parsed = urlparse(self.path)
         path = parsed.path
 
@@ -504,6 +527,9 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- POST ----------
     def do_POST(self):
+        if not self._origin_ok():
+            self.send_error(403)
+            return
         parsed = urlparse(self.path)
         payload = self._read_body()
         if payload is None:
