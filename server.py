@@ -654,17 +654,28 @@ class Handler(BaseHTTPRequestHandler):
             # 用 JXA + NSOpenPanel 而非 AppleScript 的 choose folder:
             # 后者依赖 StandardAdditions.osax 的术语表, 一旦系统里该 osax
             # 签名损坏(校验失败), choose folder/display dialog 会直接语法
-            # 报错导致弹窗出不来; JXA 走 ObjC 桥不受影响, 弹的是同一个原生面板
+            # 报错导致弹窗出不来; JXA 走 ObjC 桥不受影响, 弹的是同一个原生面板。
+            # JXA 约定(踩坑记录): 无参 ObjC 方法必须裸属性访问(如 panel.runModal),
+            # 加空括号会抛 TypeError(-2700); 带参方法才用普通调用。
             script = (
-                'ObjC.import("AppKit");'
-                'var p = $.NSOpenPanel.openPanel;'
-                'p.canChooseDirectories = true;'
-                'p.canChooseFiles = false;'
-                'p.allowsMultipleSelection = false;'
-                'p.message = "选择下载位置";'
-                'p.prompt = "选择";'
-                '$.NSApplication.sharedApplication().activateIgnoringOtherApps(true);'
-                'p.runModal === $.NSModalResponseOK ? p.URL.path.js : "";'
+                'ObjC.import("Cocoa");'
+                'var app = $.NSApplication.sharedApplication;'
+                'try {'
+                '  app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);'
+                '  app.activateIgnoringOtherApps(true);'
+                '} catch (e) {}'                                   # 激活失败不影响选择
+                'var panel = $.NSOpenPanel.openPanel;'
+                'panel.setCanChooseFiles(false);'
+                'panel.setCanChooseDirectories(true);'
+                'panel.setAllowsMultipleSelection(false);'
+                'panel.setMessage("选择下载位置");'
+                'panel.setPrompt("选择");'
+                'var out = "";'
+                'if (Number(panel.runModal) === 1 && panel.URL) {'  # 1 = NSModalResponseOK
+                '  var u = ObjC.unwrap(panel.URL.path);'
+                '  if (u) out = u;'
+                '}'
+                'out;'
             )
             try:
                 r = subprocess.run(["osascript", "-l", "JavaScript", "-e", script],
