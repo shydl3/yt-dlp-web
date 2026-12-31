@@ -651,20 +651,32 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"ids": ids, "count": len(ids), "truncated": truncated})
 
         elif parsed.path == "/api/pick-folder":
-            script = 'POSIX path of (choose folder with prompt "选择下载位置")'
+            # 用 JXA + NSOpenPanel 而非 AppleScript 的 choose folder:
+            # 后者依赖 StandardAdditions.osax 的术语表, 一旦系统里该 osax
+            # 签名损坏(校验失败), choose folder/display dialog 会直接语法
+            # 报错导致弹窗出不来; JXA 走 ObjC 桥不受影响, 弹的是同一个原生面板
+            script = (
+                'ObjC.import("AppKit");'
+                'var p = $.NSOpenPanel.openPanel;'
+                'p.canChooseDirectories = true;'
+                'p.canChooseFiles = false;'
+                'p.allowsMultipleSelection = false;'
+                'p.message = "选择下载位置";'
+                'p.prompt = "选择";'
+                '$.NSApplication.sharedApplication().activateIgnoringOtherApps(true);'
+                'p.runModal === $.NSModalResponseOK ? p.URL.path.js : "";'
+            )
             try:
-                r = subprocess.run(["osascript", "-e", script],
+                r = subprocess.run(["osascript", "-l", "JavaScript", "-e", script],
                                    capture_output=True, text=True, timeout=300)
-                if r.returncode == 0 and r.stdout.strip():
-                    self._send_json({"path": r.stdout.strip().rstrip("/")})
+                out = (r.stdout or "").strip()
+                if out:
+                    self._send_json({"path": out.rstrip("/") or "/"})
+                elif r.returncode == 0:
+                    self._send_json({"cancelled": True})   # 用户点了取消
                 else:
-                    errtext = (r.stderr or "").lower()
-                    cancelled = "-128" in errtext or "cancel" in errtext
-                    if cancelled:
-                        self._send_json({"cancelled": True})
-                    else:
-                        self._send_json(
-                            {"error": r.stderr.strip() or "无法打开文件夹选择器"}, 500)
+                    self._send_json(
+                        {"error": (r.stderr or "").strip() or "无法打开文件夹选择器"}, 500)
             except subprocess.TimeoutExpired:
                 self._send_json({"cancelled": True})
             except FileNotFoundError:

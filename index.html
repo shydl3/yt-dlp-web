@@ -478,7 +478,10 @@ $("pickBtn").onclick = async () => {
       saveParams();
       toast("📁 " + d.path);
     }
-  } catch (e) { /* 用户取消则静默 */ }
+    // d.cancelled: 用户取消选择, 静默即可
+  } catch (e) {
+    toast("⚠️ " + (e.message || "无法打开文件夹选择器"));
+  }
   btn.disabled = false; btn.style.opacity = "";
 };
 
